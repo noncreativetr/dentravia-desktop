@@ -3,11 +3,12 @@
 // web siteleri) varsayılan tarayıcıda açılır. Kodun internetten gelen sayfaya Node.js erişimi yoktur.
 // Bildirimler: pencere kapatılınca program sistem tepsisinde çalışmaya devam eder ve Windows açılışında kendiliğinden
 // (gizli) başlar; yeni hasta mesajında CRM'in gösterdiği Windows bildirimi gelir.
-const { app, BrowserWindow, shell, session, Menu, Tray, nativeImage, ipcMain, Notification, clipboard } = require('electron');
+const { app, BrowserWindow, shell, session, Menu, Tray, nativeImage, ipcMain, Notification, clipboard, dialog } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const { autoUpdater } = require('electron-updater');
 const path = require('node:path');
 const fs = require('node:fs');
+const { listPictures, readPicture } = require('./folder.js');
 
 const START = process.env.DENTRAVIA_URL || 'https://crm.dentravia.com/';
 const ORIGIN = new URL(START).origin;
@@ -125,6 +126,18 @@ function stopRemote() {
   return { ok: true };
 }
 
+// --- Röntgen klasörü: the folder is chosen in Windows' own window and remembered on this computer; the page gets only
+// its name, the list of its pictures and their contents (folder.js). ---
+const xrayFile = () => path.join(app.getPath('userData'), 'xray-folder.json');
+const xrayFolder = () => { try { return JSON.parse(fs.readFileSync(xrayFile(), 'utf8')).folder || null; } catch { return null; } };
+async function chooseXrayFolder() {
+  const result = await dialog.showOpenDialog(main, { title: 'Röntgen klasörünü seçin', buttonLabel: 'Bu klasörü izle', properties: ['openDirectory'], ...(xrayFolder() ? { defaultPath: xrayFolder() } : {}) });
+  if (result.canceled || !result.filePaths[0]) return null;
+  fs.writeFileSync(xrayFile(), JSON.stringify({ folder: result.filePaths[0] }));
+  return { name: path.basename(result.filePaths[0]) || result.filePaths[0] };
+}
+const needXrayFolder = () => { const folder = xrayFolder(); if (!folder) throw new Error('Klasör seçilmedi.'); return folder; };
+
 // --- Updates: new versions are published on github.com/noncreativetr/dentravia-desktop (public, no key needed). ---
 autoUpdater.autoDownload = true;
 autoUpdater.autoInstallOnAppQuit = true;
@@ -194,6 +207,11 @@ else {
   ipcMain.handle('dentravia:update-state', event => own(event) ? update : null);
   ipcMain.handle('dentravia:update-check', event => { if (own(event)) checkUpdates(true); return update; });
   ipcMain.handle('dentravia:update-install', event => { if (own(event)) installUpdate(); return update; });
+  const ownPage = event => { if (!own(event)) throw new Error('İzin yok.'); };
+  ipcMain.handle('dentravia:xray-choose', event => { ownPage(event); return chooseXrayFolder(); });
+  ipcMain.handle('dentravia:xray-list', event => { ownPage(event); return listPictures(needXrayFolder()); });
+  ipcMain.handle('dentravia:xray-read', (event, file) => { ownPage(event); return readPicture(needXrayFolder(), file); });
+  ipcMain.handle('dentravia:xray-clear', event => { ownPage(event); fs.rmSync(xrayFile(), { force: true }); });
   app.on('web-contents-created', (_event, contents) => guard(contents));
   app.whenReady().then(() => {
     // Windows shows notifications under the program's own name.

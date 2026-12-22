@@ -1,7 +1,7 @@
 {
   "name": "dentravia-desktop",
   "productName": "Dentravia",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "description": "Dentravia CRM masaüstü uygulaması",
   "author": "Dentravia",
   "private": true,
@@ -25,6 +25,7 @@
     },
     "files": [
       "main.js",
+      "folder.js",
       "preload.js",
       "offline.html",
       "build/icon.png"
